@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QueryLab · NL2SQL 评测台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4fa;color:#1e2a49;font:14px/1.7 system-ui}main{max-width:1260px;margin:auto;padding:2%}header,nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1,h2,p{margin:6px 0}h1{font-size:24px}h2{font-size:18px}small{color:#637398;font-size:13px}article,aside,.card{background:white;padding:17px;border-radius:12px;border:1px solid #dde3ef;min-width:0}#cards,.grid,.compare{display:grid;gap:14px;margin:16px 0}#cards{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:280px minmax(0,1fr)}.compare{grid-template-columns:repeat(2,minmax(0,1fr))}.card b{display:block;font-size:24px}button,select,input{font:inherit;border:1px solid #d4dcee;padding:7px 10px;border-radius:7px;background:white;color:inherit;max-width:100%}button,select{cursor:pointer}button:hover,.on,button.on{background:#384ab4;color:white}progress{display:block;width:100%;accent-color:#4856c9}#list{overflow:auto;max-height:670px}#list button{display:block;width:100%;text-align:left;margin-bottom:7px}pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;color:#d9edff;background:#152340;border-radius:9px;padding:13px;font:13px/1.65 Consolas,monospace;width:100%;min-height:130px;margin:8px 0}textarea{resize:vertical}.pane{min-width:0;overflow:auto}table{font-size:13px;border-collapse:collapse;white-space:nowrap}td,th{padding:5px 8px;border-bottom:1px solid #e1e7f2;text-align:left}.bad{color:#ab3527}.good{color:#08715b}#diff{padding:12px;background:#f2f5fc;overflow-wrap:anywhere}details{margin:14px 0} @media(max-width:780px){.grid,.compare{display:block}#list{max-height:165px}#cards{gap:5px}.card{padding:8px}.card b{font-size:18px}aside{margin-bottom:10px}main{padding:10px}}
+</style><main>
+<header><h1>QueryLab　<small>自然语言查询评测台</small></h1><small id="meta"></small></header>
+<div id="cards"></div>
+<nav><input id="search" placeholder="题号或问题关键词"><select id="level"><option value="">全部难度</option><option>L1</option><option>L2</option><option>L3</option></select><select id="status"><option value="all">全部题目</option><option value="wrong" selected>任一方案答错</option><option value="diff">方案间正误不同</option><option value="changed">新旧评分不同</option></select><button id="export">导出筛选结果</button><small id="count"></small></nav>
+<div class="grid"><aside id="list"></aside><article id="detail"><small id="qid"></small><h2 id="question"></h2><nav id="plan"></nav>
+<div class="compare"><div class="pane"><b>模型 SQL</b><textarea id="sql" spellcheck="false" aria-label="候选 SQL"></textarea><div id="pred"></div></div>
+<div class="pane"><b>参考 SQL</b><pre id="gold"></pre><div id="expected"></div></div></div>
+<div id="diff"></div><p><button id="check" class="on">执行修改后的 SQL</button> <button id="reset">还原模型答案</button></p>
+<small id="hint"></small>
+<details><summary>评分口径与限制</summary>方案 A、B、C 沿用原始评测编号。这里重跑历史生成的 SQL，未重新调用模型。新评分要求列数一致、列位置对应、重复行数量一致，浮点数保留六位小数，忽略行顺序与别名。历史评测可容忍额外列。每个结果最多预览 8 行，差异各展示 4 行。相同数据上的结果相等不能证明查询语义完全相同，排序题需另查顺序。编辑验证不会覆盖原始成绩。</details>
+</article></div></main>
+<script>
+const cases=/*DATA*/, $=id=>document.getElementById(id),keys=['A','B','C'],local=location.protocol==='http:'
+$('meta').textContent=cases.length+' 道题　/　'+cases.length*3+' 次历史 SQL 回放　/　SQLite'
+let current,group='A',subset=[],version=0
+$('check').disabled=!local;$('sql').readOnly=!local
+$('hint').textContent=local?'可编辑模型 SQL 并只读执行。限 1000 行，超时会中止。':'当前为离线回放。如需自己改写 SQL，运行 QueryLab 目录的 start.cmd，再打开 http://127.0.0.1:8767/'
+function node(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
+function table(id,p){
+ const t=node('table',''),head=node('tr','')
+ head.append(...p.cols.map(c=>node('th',c)));t.append(head)
+ for(const row of p.rows){const tr=node('tr','');tr.append(...row.map(x=>node('td',x??'NULL')));t.append(tr)}
+ $(id).replaceChildren(node('small',p.size+' 行 · '+p.cols.length+' 列'),t)
+}
+function result(p){
+ table('pred',p)
+ $('diff').className=p.match?'good':'bad'
+ $('diff').textContent=p.match?'结果匹配 · 当前数据库快照下返回相同记录':'结果不匹配　缺少 '+JSON.stringify(p.missing)+'　多出 '+JSON.stringify(p.extra)+(p.cols.length!==current.cols.length?'　列数不符':'')
+}
+function show(){
+ version++
+ const c=current,p=c.plans[group]
+ $('qid').textContent=c.id+' · '+c.level+'　原记录 '+(p.old?'正确':'错误')+'　模型调用 '+p.calls+' 次　原耗时 '+p.elapsed+' 秒'
+ $('question').textContent=c.question;$('gold').textContent=c.sql;$('sql').value=p.sql
+ $('plan').replaceChildren(...keys.map(k=>{let b=node('button','方案 '+k+' · '+(c.plans[k].match?'通过':'不符'));b.className=k===group?'on':'';b.onclick=()=>{group=k;show()};return b}))
+ table('expected',c);result(p)
+ document.querySelectorAll('#list button').forEach(b=>b.className=b.dataset.id===c.id?'on':'')
+}
+function filter(){
+ version++
+ const l=$('level').value,s=$('status').value,q=$('search').value.trim().toUpperCase()
+ subset=cases.filter(c=>{
+ const a=Object.values(c.plans)
+ return (!l||c.level===l)&&(c.id+c.question).toUpperCase().includes(q)&&(s==='all'||(s==='wrong'&&a.some(p=>!p.match))||(s==='diff'&&a.some(p=>p.match!==a[0].match))||(s==='changed'&&a.some(p=>p.old!==p.match)))})
+ $('count').textContent=subset.length+' 道题'
+ $('list').replaceChildren(...subset.map(c=>{const b=node('button',c.id+'　'+c.level+'　'+c.question.slice(0,30));b.dataset.id=c.id;b.onclick=()=>{current=c;show()};return b}))
+ $('detail').hidden=!subset.length
+ if(subset.length){current=subset[0];show()}else $('list').textContent='无符合条件的题目，试试全部题目。'
+}
+for(const k of keys){
+ const n=cases.filter(c=>c.plans[k].match).length,card=node('div','方案 '+k+' · 全集结果匹配率')
+ card.className='card';const bar=node('progress','');bar.max=cases.length;bar.value=n
+ card.append(node('b',(100*n/cases.length).toFixed(1)+'%'),bar,node('small',n+' / '+cases.length+'　·　L3 正确 '+cases.filter(c=>c.level==='L3'&&c.plans[k].match).length+' / '+cases.filter(c=>c.level==='L3').length));$('cards').append(card)
+}
+$('sql').oninput=()=>{version++;$('pred').textContent='等待重新执行';$('diff').textContent='已编辑，尚未验证'}
+$('check').onclick=async()=>{const v=++version;try{const r=await fetch('/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:current.id,sql:$('sql').value})}),j=await r.json();if(v!==version)return;if(!r.ok)throw Error(j.error);result(j)}catch(e){if(v===version)$('diff').textContent=e.message}}
+$('export').onclick=()=>{const a=node('a','');a.href=URL.createObjectURL(new Blob([JSON.stringify(subset,null,2)],{type:'application/json'}));a.download='querylab-results.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('reset').onclick=show
+for(const id of ['search','level','status'])$(id).oninput=filter
+filter()
+</script></html>

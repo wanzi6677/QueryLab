@@ -1,0 +1,14 @@
+QueryLab.html
+*.db*
+*.sqlite*
+results.json
+*.zip
+*.pdf
+*.docx
+*简历*
+__pycache__/
+.env*
+.venv/
+
+.local-path
+.demo/
