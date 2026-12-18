@@ -1,4 +1,28 @@
-# QueryLab · NL2SQL 回放与纠错
+# QueryLab · 本地 SQL Agent 与 NL2SQL 回放
+
+输入“已支付订单的总金额是多少？”，查看模型查了哪些字段、实际执行了什么 SQL、数据库返回哪些行。网页把工具记录和回答放在一起，便于核对数字。
+
+## 用模拟订单运行 Agent
+
+需要 Python 3.12+、LM Studio CLI 和已下载的支持工具调用的 Qwen3 8B。在仓库根目录运行以下命令。服务和模型已就绪时可跳过前两行。
+
+```powershell
+lms server start --bind 127.0.0.1 --port 1234
+lms load qwen3-8b --identifier querylab-agent --context-length 4096 --ttl 900 -y
+python lab.py --demo --serve
+```
+
+打开 http://127.0.0.1:8767/ ，输入问题并点击“运行 Agent”。Ctrl+C 停止网页服务。若本次专门启动了模型与推理服务，可用 `lms unload querylab-agent` 和 `lms server stop` 关闭。仅建议在可信本机环境使用。使用 --demo 会忽略私人数据路径，单独生成 QueryLab-demo.html。其他数据模式下调用 Agent 会将问题、字段、状态样例和部分查询结果交给本机 1234 端口的服务，请先确认数据权限和服务身份。
+
+- agent.py 向本机模型提供 describe_table 和 run_sql 两个工具。模型看不到参考 SQL。工具报错后允许模型修改查询，重复调用相同参数会终止，最多 6 轮模型请求。
+- lab.py 负责 SQLite 只读执行和历史回放。工具最多返回 5 行预览。answered 表示已获得查询结果和回答，仍需核对语义与数字。
+- `python check_agent.py --demo` 无需模型，验证错误恢复、重复调用、非法工具、写操作、无证据回答和轮次上限。追加 `--live` 会调用本机模型，并将最后一条 SQL 的执行结果与参考结果比较。
+
+### 一次退款占比排错
+
+本机 Qwen3 8B 初测三道模拟题匹配 2 道。模型猜错了中文状态值。给出状态样例后，模型回答约 0.333，但最后一条 SQL 只返回订单总数，仍为 2/3。提示模型让最后一条查询独立复现答案，并给出条件聚合写法后，同组复测 3/3。三笔订单中有一笔已退款，正确比值为 1/3。这是参与调试的冒烟用例，无法衡量泛化准确率，也未自动评分自然语言回答。
+
+## 离线回放与手动复测
 
 运行 `python lab.py` 生成离线页面，或运行 `python lab.py --serve` 开启 SQL 复测（Python 3.12+）。默认生成 3 道模拟题和 9 条候选查询用于演示，不含原始课程数据。
 

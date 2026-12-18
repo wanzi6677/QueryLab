@@ -4,6 +4,12 @@
 </style><main>
 <header><h1>QueryLab　<small>自然语言查询评测台</small></h1><small id="meta"></small></header>
 <div id="cards"></div>
+<article>
+<header><h2>本地 SQL Agent</h2><small>Qwen3 / 只读工具 / 最多 6 轮</small></header>
+<nav><input style="flex:1;min-width:180px" id="ask" maxlength="400" placeholder="输入电商数据问题"><button id="pick">使用当前题目</button><button class="on" id="solve">运行 Agent</button></nav>
+<p id="answer" role="status"></p><div id="steps"></div>
+<small>仅在点击运行时向本机 LM Studio 发送问题、表结构和查询预览。模型看不到参考答案。请核对结果，模型回答不会写入历史成绩。</small>
+</article>
 <nav><input id="search" placeholder="题号或问题关键词"><select id="level"><option value="">全部难度</option><option>L1</option><option>L2</option><option>L3</option></select><select id="status"><option value="all">全部题目</option><option value="wrong" selected>任一方案答错</option><option value="diff">方案间正误不同</option><option value="changed">新旧评分不同</option></select><button id="export">导出筛选结果</button><small id="count"></small></nav>
 <div class="grid"><aside id="list"></aside><article id="detail"><small id="qid"></small><h2 id="question"></h2><nav id="plan"></nav>
 <div class="compare"><div class="pane"><b>模型 SQL</b><textarea id="sql" spellcheck="false" aria-label="候选 SQL"></textarea><div id="pred"></div></div>
@@ -16,6 +22,29 @@
 const cases=/*DATA*/, $=id=>document.getElementById(id),keys=['A','B','C'],local=location.protocol==='http:'
 $('meta').textContent=cases.length+' 道题　/　'+cases.length*3+' 次历史 SQL 回放　/　SQLite'
 let current,group='A',subset=[],version=0
+$('solve').disabled=!local
+$('answer').textContent=local?'选择下方题目或输入自己的问题。':'离线页面仅展示历史回放。按 README 启动本机服务即可体验 Agent。'
+$('pick').onclick=()=>{if(subset.length)$('ask').value=current.question}
+$('solve').onclick=async()=>{
+ const question=$('ask').value.trim()
+ if(!question){$('answer').textContent='请先输入问题';return}
+ $('steps').replaceChildren()
+ $('solve').disabled=$('ask').disabled=$('pick').disabled=true
+ $('answer').textContent='正在请求本机模型并执行工具…'
+ try{
+  const r=await fetch('/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})})
+  const d=await r.json()
+  if(!r.ok)throw Error(d.error)
+  $('answer').textContent=d.answer+'　｜　'+d.calls+' 轮模型调用　'+d.seconds+' 秒　'+d.status
+  for(const [i,t] of d.trace.entries()){
+   const box=node('details','')
+   box.append(node('summary',(i+1)+'　'+t.tool+'　'+Object.values(t.input).join(' ')),node('pre',JSON.stringify(t.output,null,2)))
+   $('steps').append(box)
+  }
+  if(d.evidence){const view=node('div','');view.className='pane';view.id='actual';$('steps').append(view);table('actual',{cols:d.evidence.columns,rows:d.evidence.rows,size:d.evidence.total})}
+ }catch(e){$('answer').textContent=e.message}
+ finally{$('solve').disabled=$('ask').disabled=$('pick').disabled=false}
+}
 $('check').disabled=!local;$('sql').readOnly=!local
 $('hint').textContent=local?'可编辑模型 SQL 并只读执行。限 1000 行，超时会中止。':'当前为离线回放。如需自己改写 SQL，运行 QueryLab 目录的 start.cmd，再打开 http://127.0.0.1:8767/'
 function node(tag,s){let el=document.createElement(tag);el.textContent=s;return el}

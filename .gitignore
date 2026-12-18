@@ -1,4 +1,5 @@
 QueryLab.html
+QueryLab-demo.html
 *.db*
 *.sqlite*
 results.json

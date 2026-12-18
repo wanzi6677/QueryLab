@@ -1,4 +1,6 @@
-"""Replay the course benchmark locally. Never calls the model provider."""
+"""Offline replay with an optional, explicitly invoked localhost agent."""
+import agent
+from http.client import HTTPException
 from collections import Counter
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,7 @@ location = args[0] if args else (config.read_text('utf-8-sig').strip() if config
 demo = not location or '--demo' in sys.argv
 SOURCE = generate(ROOT/".demo") if demo else Path(location)
 DB=(SOURCE/'nl2sql.db').resolve().as_uri()+'?mode=ro'
+PAGE=ROOT/('QueryLab-demo.html' if '--demo' in sys.argv else 'QueryLab.html')
 TABLES={'customer','orders','region','product','order_item'}
 ALLOWED={'count','sum','avg','min','max','round','abs','coalesce','nullif','ifnull','strftime',
          'date','datetime','substr','length','lower','upper','cast','lag','lead','rank',
@@ -78,7 +81,7 @@ def build():
     payload=json.dumps(list(cases.values()),ensure_ascii=False,allow_nan=False).replace('<',r'\u003c')
     html=(ROOT/'page.html').read_text('utf8').replace('/*DATA*/',payload)
     if demo: html=html.replace('历史 SQL 回放','模拟 SQL 回放').replace('原记录','模拟记录')
-    (ROOT/'QueryLab.html').write_text(html,encoding='utf8')
+    PAGE.write_text(html,encoding='utf8')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -92,18 +95,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path!='/':
             return self.send_error(404)
-        self.send_data(200,(ROOT/'QueryLab.html').read_bytes(),'text/html')
+        self.send_data(200,PAGE.read_bytes(),'text/html')
 
     def do_POST(self):
-        if self.path!='/check' or self.headers.get('Origin')!='http://127.0.0.1:8767':
+        if self.path not in ('/check','/agent') or self.headers.get('Origin')!='http://127.0.0.1:8767':
             return self.send_error(403)
         try:
             n=int(self.headers.get('Content-Length','0'))
             if not 0<n<=24000:
                 raise ValueError('请求长度超限')
             req=json.loads(self.rfile.read(n))
-            result=compare(req['sql'],answers[req['id']])
+            if self.path=='/agent':
+                result=agent.solve(req['question'],agent.schema(DB,TABLES),run)
+            else:
+                result=compare(req['sql'],answers[req['id']])
             self.send_data(200,json.dumps(result,allow_nan=False).encode(),'application/json')
+        except (OSError,HTTPException):
+            self.send_data(503,json.dumps({'error':'请检查本机 1234 端口的 LM Studio 服务、模型及响应时间'}).encode(),'application/json')
         except (KeyError,ValueError,TypeError,sqlite3.Error) as exc:
             self.send_data(400,json.dumps({'error':str(exc)}).encode(),'application/json')
 
