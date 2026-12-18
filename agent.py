@@ -16,7 +16,7 @@ def tool(name, description, key):
 
 
 TOOLS = [tool("describe_table", "查询指定表的字段名和类型", "table"),
-         tool("run_sql", "执行 SQLite 只读 SELECT，最多预览前五行", "sql")]
+         tool("run_sql", "执行 SQLite 只读 SELECT，按长度预览前 1 至 5 行，total 为总行数", "sql")]
 
 
 def local_model(messages, timeout):
@@ -103,6 +103,13 @@ def solve(question, tables, execute, model=local_model):
         except (ValueError,sqlite3.Error) as exc:
             result={"error":str(exc)[:200]}
         text=json.dumps(result,ensure_ascii=False,allow_nan=False)
+        while len(text)>2200 and result is evidence:
+            if len(result["rows"])<=1:
+                evidence=sql=None
+                result={"error":"单行或列名过长，请减少字段、缩短列名或改用聚合查询"}
+            else:
+                result["rows"].pop()
+            text=json.dumps(result,ensure_ascii=False,allow_nan=False)
         if len(text)>2200:
             return finish("limit","结果过长，请缩小查询范围")
         trace.append({"tool":name,"input":params,"output":result})

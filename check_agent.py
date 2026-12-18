@@ -34,6 +34,17 @@ assert scripted(finish)["status"]=="incomplete"
 assert scripted(*(invoke("run_sql",sql=f"SELECT {i}") for i in range(6)))["status"]=="limit"
 print("PASS: scripted recovery, duplicate guard, blocked actions, missing evidence, step budget")
 
+wide = invoke("run_sql",sql="SELECT printf('%0900d',1) AS label FROM orders")
+r = scripted(wide,finish)
+assert r["status"]=="answered" and r["evidence"]["total"]==3
+assert r["evidence"]["rows"]==[("1".zfill(900),)]*2
+assert len(json.dumps(r["evidence"],ensure_ascii=False))<=2200
+huge = invoke("run_sql",sql="SELECT printf('%03000d',1) AS label")
+r = scripted(huge,ok,finish)
+assert "error" in r["trace"][0]["output"] and r["evidence"]["rows"]==[(180,)]
+assert scripted(ok,huge,finish)["status"]=="incomplete"
+print("PASS: bounded whole-row previews and oversized result recovery")
+
 if "--live" in sys.argv:
     items=json.loads((lab.SOURCE/"results.json").read_text("utf8"))["detail"]["A"]
     matched=0
