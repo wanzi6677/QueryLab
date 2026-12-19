@@ -29,10 +29,10 @@ def authorize(action,arg,fn,db,trigger):
     return sqlite3.SQLITE_OK if permit else sqlite3.SQLITE_DENY
 
 
-def run(sql):
+def run(sql, db_uri=DB):
     if not isinstance(sql,str) or not sql.strip().lower().startswith(('select','with')) or len(sql)>5000:
         raise ValueError('仅接受 5000 字符以内的查询')
-    with closing(sqlite3.connect(DB,uri=True)) as db:
+    with closing(sqlite3.connect(db_uri,uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH,100000)
         db.setlimit(sqlite3.SQLITE_LIMIT_COLUMN,48)
@@ -46,8 +46,8 @@ def run(sql):
         return [c[0] for c in cur.description],rows
 
 
-def compare(query,expected):
-    keys,rows=run(query)
+def compare(query,expected,db_uri=DB):
+    keys,rows=run(query,db_uri)
     labels,gold=expected
     def bag(values):
         return Counter(tuple(round(x,6) if isinstance(x,float) else x for x in row) for row in values)

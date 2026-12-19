@@ -1,6 +1,10 @@
 """Run python check_agent.py --demo [--live] on the synthetic benchmark."""
 import json
 import sys
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import lab
 import agent
 
@@ -45,12 +49,63 @@ assert "error" in r["trace"][0]["output"] and r["evidence"]["rows"]==[(180,)]
 assert scripted(ok,huge,finish)["status"]=="incomplete"
 print("PASS: bounded whole-row previews and oversized result recovery")
 
-if "--live" in sys.argv:
+def replay(sql, gold, uri):
+    expected = lab.run(gold,uri)
+    try:
+        return lab.compare(sql,expected,uri)["match"]
+    except (ValueError,sqlite3.Error):
+        return False
+
+
+def benchmark(uri):
     items=json.loads((lab.SOURCE/"results.json").read_text("utf8"))["detail"]["A"]
-    matched=0
+    gold = items[0]["gold_sql"]
+    assert replay("SELECT 3",gold,lab.DB) and not replay("SELECT 3",gold,uri)
+    assert not replay("SELECT bad_column FROM orders",gold,uri)
+    for item,expected in zip(items,[5,170,0.4],strict=True):
+        assert lab.run(item["gold_sql"],uri)[1]==[(expected,)]
+    # Keep evaluation-only questions out of the three interactive examples.
+    extra = [
+        ("按状态分组，每行返回状态和订单笔数。",
+         "SELECT status,COUNT(*) FROM orders GROUP BY status",
+         [("已支付",2),("已退款",1)],[("已支付",3),("已退款",2)]),
+        ("所有订单有多少种不同的金额？",
+         "SELECT COUNT(DISTINCT amount) FROM orders",[(2,)],[(4,)]),
+        ("列出金额最高的所有订单编号，保留并列，只返回编号。",
+         "SELECT id FROM orders WHERE amount=(SELECT MAX(amount) FROM orders)",[(2,),(3,)],[(14,)]),
+        ("金额严格高于所有订单平均金额的订单有几笔？",
+         "SELECT COUNT(*) FROM orders WHERE amount>(SELECT AVG(amount) FROM orders)",[(2,)],[(3,)]),
+        ("金额低于 80 的已支付订单合计多少？没有时返回数字 0。",
+         "SELECT COALESCE(SUM(amount),0) FROM orders WHERE status='已支付' AND amount<80",[(0,)],[(170,)]),
+        ("退款金额合计占全部订单金额合计的比例是多少？返回 0 到 1 的小数。",
+         "SELECT SUM(CASE WHEN status='已退款' THEN amount ELSE 0 END)*1.0/SUM(amount) FROM orders",
+         [(80/260,)],[(50/220,)]),
+        ("金额在 50 到 90 之间（含两端）的订单有哪些？只返回金额，重复金额也逐笔列出。",
+         "SELECT amount FROM orders WHERE amount BETWEEN 50 AND 90",[(80,),(90,),(90,)],[(50,),(50,),(70,)])]
+    for i,(question,sql,original,alternate) in enumerate(extra,4):
+        for db,expected in [(lab.DB,original),(uri,alternate)]:
+            assert sorted(lab.run(sql,db)[1])==sorted(expected), question
+        items.append(dict(id=f"Q{i:02}",question=question,gold_sql=sql))
+    print("PASS: seven additional reference queries checked against both fixtures")
+    print("PASS: counterexample rejects a hardcoded count that passed on the original")
+    if "--live" not in sys.argv:
+        return
+    matched=both=calls=0
     for item in items:
         r=agent.solve(item["question"],tables,lab.run)
-        good=r["status"]=="answered" and lab.compare(r["sql"],lab.run(item["gold_sql"]))["match"]
+        good=r["status"]=="answered" and replay(r["sql"],item["gold_sql"],lab.DB)
+        other=r["status"]=="answered" and replay(r["sql"],item["gold_sql"],uri)
         matched+=int(good)
-        print(item["id"],r["status"],r["calls"],r["seconds"],good,r["sql"],r["answer"],flush=True)
-    print("SQL match",matched,"/",len(items))
+        both+=int(good and other)
+        calls+=r["calls"]
+        print(item["id"],r["status"],r["calls"],r["seconds"],"original",good,"alternate",other,r["sql"],r["answer"],flush=True)
+    print("SQL match",matched,"/",len(items),"both",both,"/",len(items),"model calls",calls)
+
+
+with TemporaryDirectory() as folder:
+    path = Path(folder)/"alternate.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders(id PRIMARY KEY,status,amount)")
+        db.executemany("INSERT INTO orders VALUES(?,?,?)",[
+            (11,"已支付",50),(12,"已退款",30),(13,"已支付",50),(14,"已支付",70),(15,"已退款",20)])
+    benchmark(path.as_uri()+"?mode=ro")
