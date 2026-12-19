@@ -7,10 +7,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import lab
 import agent
+import knowledge
 
 if not lab.demo:
     raise SystemExit("Only synthetic data permitted. Pass --demo.")
 tables = agent.schema(lab.DB,lab.TABLES)
+assert knowledge.search("退款 金额占比")[0]["source"]=="orders.refund_amount_share"
+assert knowledge.search("退款笔数占比")[0]["source"]=="orders.refund_count_share"
+assert knowledge.search("已支付订单均价")[0]["source"]=="orders.paid_average"
+assert not knowledge.search("有多少客户")
+assert len(knowledge.search("退款金额占比、退款笔数占比、支付总额"))==2
 
 
 def invoke(name, **args):

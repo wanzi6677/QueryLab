@@ -11,9 +11,15 @@ ROOT=Path(__file__).resolve().parent
 from sample import generate
 config = Path(__file__).resolve().parent / '.local-path'
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
-location = args[0] if args else (config.read_text('utf-8-sig').strip() if config.exists() else '')
-demo = not location or '--demo' in sys.argv
-SOURCE = generate(ROOT/".demo") if demo else Path(location)
+if '--mcp-demo' in sys.argv:
+    from tempfile import TemporaryDirectory
+    sandbox = TemporaryDirectory()
+    demo = True
+    SOURCE = generate(Path(sandbox.name))
+else:
+    location = args[0] if args else (config.read_text('utf-8-sig').strip() if config.exists() else '')
+    demo = not location or '--demo' in sys.argv
+    SOURCE = generate(ROOT/".demo") if demo else Path(location)
 DB=(SOURCE/'nl2sql.db').resolve().as_uri()+'?mode=ro'
 PAGE=ROOT/('QueryLab-demo.html' if '--demo' in sys.argv else 'QueryLab.html')
 TABLES={'customer','orders','region','product','order_item'}

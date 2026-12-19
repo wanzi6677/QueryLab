@@ -2,6 +2,30 @@
 
 输入“已支付订单的总金额是多少？”，查看模型查了哪些字段、实际执行了什么 SQL、数据库返回哪些行。网页把工具记录和回答放在一起，便于核对数字。
 
+## 指标知识检索
+
+试问“实收金额是多少？” 模拟库有两笔金额为 90 的已支付订单和一笔金额为 80 的已退款订单。网页会展示来源 `orders.paid_total` 的指标定义、工具记录和查询结果 180。也可以分别询问“退款金额占比”和“退款笔数占比”，前者按金额计算 80/260，后者按订单数计算 1/3。
+
+`knowledge.py` 维护四条本地定义和对应别名。每次提问先忽略空白、按最长匹配词排序，取前两条供模型参考。无匹配时不追加定义。来源编号对应检索到的条目，不能证明模型一定采用了该口径，请结合最终 SQL 核对。当前使用关键词检索，未使用向量模型。
+
+## 可选的 MCP 模式
+
+网页直接调用本地函数。另提供独立的 MCP 客户端和服务端，使用 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 的 stdio 传输。服务端每次启动都在临时目录新建三笔模拟订单，跳过 `.local-path`，不提供切换数据库的参数。以下命令在仓库根目录执行。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-mcp.txt
+.\.venv\Scripts\python.exe -X utf8 querylab_mcp.py --check
+```
+
+`--check` 不需要模型。真实客户端启动服务子进程，完成握手和工具发现，用脚本模拟模型调用，验证知识注入、错列恢复、写入拦截和受限表访问。按下一节启动 LM Studio 并加载模型后，可直接运行以下命令，无需启动网页。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 querylab_mcp.py --ask "实收金额是多少？"
+```
+
+客户端先调用 `search_knowledge(query)`，再将模型选择的 `describe_table(table)` 和 `run_sql(sql)` 发往独立进程，输出 JSON，包含来源、工具轨迹和回答。数据库只读限制由服务端执行。其他支持 stdio 的客户端可将 command 设为虚拟环境 Python 的绝对路径，args 依次填写 `-X`、`utf8`、`querylab_mcp.py` 的绝对路径和 `--mcp-demo`。无需填写 API 密钥。服务端只提供工具，不会主动请求模型。
+
 ## 用模拟订单运行 Agent
 
 需要 Python 3.12+、LM Studio CLI 和已下载的支持工具调用的 Qwen3 8B。在仓库根目录运行以下命令。服务和模型已就绪时可跳过前两行。

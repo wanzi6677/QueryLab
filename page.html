@@ -36,6 +36,11 @@ $('solve').onclick=async()=>{
   const d=await r.json()
   if(!r.ok)throw Error(d.error)
   $('answer').textContent=d.answer+'　｜　'+d.calls+' 轮模型调用　'+d.seconds+' 秒　'+d.status
+  for(const source of d.sources){
+   const card=node('p','')
+   card.append(node('b','参考口径 · '+source.title+'　'),source.definition,node('small','　来源 '+source.source))
+   $('steps').append(card)
+  }
   for(const [i,t] of d.trace.entries()){
    const box=node('details','')
    box.append(node('summary',(i+1)+'　'+t.tool+'　'+Object.values(t.input).join(' ')),node('pre',JSON.stringify(t.output,null,2)))
