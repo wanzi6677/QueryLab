@@ -49,6 +49,14 @@ assert "error" in r["trace"][0]["output"] and r["evidence"]["rows"]==[(180,)]
 assert scripted(ok,huge,finish)["status"]=="incomplete"
 print("PASS: bounded whole-row previews and oversized result recovery")
 
+integer = invoke("run_sql",sql="SELECT 80/260")
+decimal = invoke("run_sql",sql="SELECT 80*1.0/260")
+r = scripted(integer,decimal,dict(role="assistant",content="约 0.308"))
+assert r["trace"][0]["output"]["rows"]==[(0,)] and "warning" in r["trace"][0]["output"]
+assert "warning" not in r["evidence"] and r["evidence"]["rows"]==[(80/260,)]
+assert "warning" not in scripted(ok,finish)["evidence"]
+print("PASS: integer division advisory preserves evidence and allows a corrected query")
+
 def replay(sql, gold, uri):
     expected = lab.run(gold,uri)
     try:

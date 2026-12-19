@@ -100,6 +100,11 @@ def solve(question, tables, execute, model=local_model):
                 cols,rows=execute(params["sql"])
                 sql=params["sql"]
                 evidence=result={"columns":cols,"rows":rows[:5],"total":len(rows)}
+                # A slash may be literal text. Flag possible truncation without rewriting SQL.
+                if "/" in sql and len(rows)==1 and len(cols)==1 and type(rows[0][0]) is int:
+                    result["warning"]=(
+                        "查询只返回一个整数，SQL 含斜杠。若计算比例或小数，请先将分子乘 1.0 再除，"
+                        "重新调用 run_sql 核实，避免 SQLite 整数截断。若预期整数则无需重试。")
             else:
                 return finish("blocked","工具名称、表或参数未获许可")
         except (ValueError,sqlite3.Error) as exc:
