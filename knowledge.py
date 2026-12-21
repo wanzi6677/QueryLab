@@ -1,4 +1,6 @@
 """Small curated metric glossary. Longer matching aliases take priority."""
+import re
+
 ENTRIES = [
     ("orders.refund_amount_share", "退款金额占比",
      ("退款金额占比","退款金额比例","退款金额合计占","按金额退款率","退款金额率"),
@@ -14,14 +16,22 @@ ENTRIES = [
      "只对已支付订单的金额求算术平均，每笔等权，没有已支付订单时返回 NULL。"),
 ]
 
+BY_ALIAS = {alias: source for source,_,aliases,_ in ENTRIES for alias in aliases}
+# Match the longest alias at each position, consuming its nested terms only there.
+PATTERN = re.compile("|".join(map(re.escape, sorted(BY_ALIAS, key=len, reverse=True))))
+
 
 def search(query):
     if not isinstance(query,str) or not 1 <= len(query.strip()) <= 400:
         raise ValueError("检索词须为 1 至 400 字符")
     text = "".join(query.split())
+    scores = {}
+    for term in PATTERN.findall(text):
+        source = BY_ALIAS[term]
+        scores[source] = max(scores.get(source,0),len(term))
     hits = []
-    for source,title,aliases,definition in ENTRIES:
-        score = max((len(term) for term in aliases if term in text),default=0)
+    for source,title,_,definition in ENTRIES:
+        score = scores.get(source,0)
         if score:
             hits.append((score,dict(source=source,title=title,definition=definition)))
     hits.sort(key=lambda hit: -hit[0])

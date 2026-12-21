@@ -14,7 +14,12 @@ if not lab.demo:
 tables = agent.schema(lab.DB,lab.TABLES)
 assert knowledge.search("退款 金额占比")[0]["source"]=="orders.refund_amount_share"
 assert knowledge.search("退款笔数占比")[0]["source"]=="orders.refund_count_share"
-assert knowledge.search("已支付订单均价")[0]["source"]=="orders.paid_average"
+for question in ("已支付订单均价","已支付订单 平均金额","平均实收金额"):
+    assert [x["source"] for x in knowledge.search(question)]==["orders.paid_average"]
+for question in ("平均实收金额和实收金额","实收金额与平均实收金额"):
+    assert [x["source"] for x in knowledge.search(question)]==["orders.paid_average","orders.paid_total"]
+assert len(knowledge.search("实收金额和支付总额"))==1
+print("PASS: nested aliases, independent metrics and duplicate aliases")
 assert not knowledge.search("有多少客户")
 assert len(knowledge.search("退款金额占比、退款笔数占比、支付总额"))==2
 
