@@ -67,6 +67,13 @@ def preview(sql,execute):
     return result
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("工具参数含重复字段")
+    return fields
+
+
 def solve(question, tables, execute, model=local_model, *, remote=None):
     if not isinstance(question,str) or not 1<=len(question.strip())<=400:
         raise ValueError("问题须为 1 至 400 字符")
@@ -111,10 +118,15 @@ def solve(question, tables, execute, model=local_model, *, remote=None):
         if not isinstance(call,dict) or not isinstance(call.get("function"),dict) or not call.get("id"):
             raise ValueError("工具调用缺少标识或函数")
         fn=call["function"]
-        name=fn["name"]
-        params=json.loads(fn["arguments"])
+        name=fn.get("name")
+        if name not in ("describe_table","run_sql") or not isinstance(fn.get("arguments"),str):
+            return finish("blocked","工具名称或参数格式有误")
+        try:
+            params=json.loads(fn["arguments"],object_pairs_hook=unique_fields)
+        except (ValueError,RecursionError):
+            return finish("blocked","工具参数不是有效 JSON 或含重复字段")
         if not isinstance(params,dict) or not all(isinstance(v,str) for v in params.values()):
-            raise ValueError("模型工具参数格式有误")
+            return finish("blocked","工具参数必须是字符串字段组成的对象")
         fingerprint=(name,json.dumps(params,sort_keys=True))
         if fingerprint in seen:
             return finish("limit","已阻止重复工具调用")

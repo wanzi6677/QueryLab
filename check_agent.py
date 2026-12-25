@@ -37,6 +37,13 @@ def scripted(*actions):
 bad = invoke("run_sql",sql="SELECT bad_column FROM orders")
 ok = invoke("run_sql",sql="SELECT SUM(amount) FROM orders WHERE status='已支付'")
 finish = dict(role="assistant",content="合计 180")
+for raw in ['{"sql":"SELECT 1","sql":"SELECT 2"}','{"sql":',None,[], '{"sql":7}', '{}']:
+    malformed = invoke("run_sql")
+    malformed["tool_calls"][0]["function"]["arguments"] = raw
+    r = agent.solve("订单数量",tables,lambda sql: sys.exit("unexpected SQL execution"),
+                    lambda messages,timeout: malformed)
+    assert r["status"]=="blocked" and not r["trace"] and r["evidence"] is None
+print("PASS: malformed or duplicate arguments blocked before SQL execution")
 r = scripted(invoke("describe_table",table="orders"),bad,ok,finish)
 assert r["status"]=="answered" and r["evidence"]["rows"]==[(180,)]
 assert "error" in r["trace"][1]["output"]

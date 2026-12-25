@@ -41,6 +41,7 @@ python lab.py --demo --serve
 打开 http://127.0.0.1:8767/ ，输入问题并点击“运行 Agent”。Ctrl+C 停止网页服务。若本次专门启动了模型与推理服务，可用 `lms unload querylab-agent` 和 `lms server stop` 关闭。仅建议在可信本机环境使用。使用 --demo 会忽略私人数据路径，单独生成 QueryLab-demo.html。其他数据模式下调用 Agent 会将问题、字段、状态样例和部分查询结果交给本机 1234 端口的服务，请先确认数据权限和服务身份。
 
 - agent.py 向本机模型提供 describe_table 和 run_sql 两个工具。模型看不到参考 SQL。工具报错后允许模型修改查询，重复调用相同参数会终止，最多 6 轮模型请求。
+- 模型返回的工具参数须为 JSON 对象字符串。重复字段、损坏的 JSON 或错误的字段类型会在调用工具前返回 blocked。例如同一对象含两个 sql 字段时，两条查询均不执行。运行 `python check_agent.py --demo` 可验证。
 - lab.py 负责 SQLite 只读执行和历史回放。工具最多返回 5 行预览。answered 表示已获得查询结果和回答，仍需核对语义与数字。
 - `python check_agent.py --demo` 无需模型，验证错误恢复、重复调用、非法工具、写操作、无证据回答和轮次上限。追加 `--live` 会调用本机模型，并将最后一条 SQL 的执行结果与参考结果比较。
 
